@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sunnyhmz7010/mmwx-probe-theme-adapter/releases"><img src="https://img.shields.io/github/v/release/sunnyhmz7010/mmwx-probe-theme-adapter?label=Release&amp;color=3b82f6" alt="Release" /></a>
-  <a href="https://github.com/sunnyhmz7010/mmwx-probe-theme-adapter/blob/main/LICENSE"><img src="https://img.shields.io/github/license/sunnyhmz7010/mmwx-probe-theme-adapter?color=10b981" alt="License" /></a>
+  <a href="https://github.com/hyrchen/mmwx-probe-theme-adapter/releases"><img src="https://img.shields.io/github/v/release/hyrchen/mmwx-probe-theme-adapter?label=Release&amp;color=3b82f6" alt="Release" /></a>
+  <a href="https://github.com/hyrchen/mmwx-probe-theme-adapter/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hyrchen/mmwx-probe-theme-adapter?color=10b981" alt="License" /></a>
 </p>
 
 ---
@@ -56,7 +56,7 @@ docker run -d \
   -e THEME_REF="main" \
   -e THEME_GIT_PROXY="" \
   -e ADMIN_TOKEN="replace-with-random-admin-token" \
-  ghcr.io/sunnyhmz7010/mmwx-probe-theme-adapter:latest
+  ghcr.io/hyrchen/mmwx-probe-theme-adapter:latest
 ```
 
 也可以使用 Docker Compose：根目录已提供 `compose.yaml`，执行以下命令即可启动：
@@ -208,7 +208,7 @@ mmwx-probe-theme-adapter/
 ### 🔨 编译与测试
 
 ```bash
-git clone https://github.com/sunnyhmz7010/mmwx-probe-theme-adapter.git
+git clone https://github.com/hyrchen/mmwx-probe-theme-adapter.git
 cd mmwx-probe-theme-adapter
 npm ci
 npm test

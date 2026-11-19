@@ -1,6 +1,6 @@
 services:
   mmwx-probe-theme-adapter:
-    image: ghcr.io/sunnyhmz7010/mmwx-probe-theme-adapter:latest
+    image: ghcr.io/hyrchen/mmwx-probe-theme-adapter:latest
     container_name: mmwx-probe-theme-adapter
     restart: unless-stopped
     ports:

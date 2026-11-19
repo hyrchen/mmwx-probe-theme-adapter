@@ -26,7 +26,7 @@ docker build -t mmwx-probe-theme-adapter .  # 构建本地镜像
 
 - 版本号遵循 semver（`major.minor.patch`）
 - 发版步骤：同步 `package.json` 与 `package-lock.json` 版本 → `npm test` → 提交并推送 `main` → 创建并推送 `vX.Y.Z` 标签 → `gh release create --verify-tag` 写中英双语发布说明
-- 镜像自动构建并推送到 `ghcr.io/sunnyhmz7010/mmwx-probe-theme-adapter`
+- 镜像自动构建并推送到 `ghcr.io/hyrchen/mmwx-probe-theme-adapter`
 - Docker workflow 只在 `v*` 标签推送时发布镜像，生成 semver、major/minor、major 和 `latest` 标签；`main` 分支推送不发布镜像
 - 发布历史维护在 GitHub Releases，不提交 `CHANGELOG.md`
 - 首次发布 GHCR 镜像后，若公开拉取失败，在 GitHub Package settings 中确认容器包可见性为 Public，并确保仓库 Actions 对该 package 有写权限
