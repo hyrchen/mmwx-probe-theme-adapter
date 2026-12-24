@@ -126,21 +126,7 @@ Komari 主题：
 | --- | --- | --- | --- | --- |
 | [dongbo501/minimalist-probe-doraemon-theme](https://github.com/dongbo501/minimalist-probe-doraemon-theme) | `main` | 正常 | 兼容 | 兼容 |
 | [dongbo501/gloria-universe-monitor-theme](https://github.com/dongbo501/gloria-universe-monitor-theme) | `main` | 正常 | 兼容 | 兼容 |
-| [Ethan2258/monitor-theme-Glyphscape](https://github.com/Ethan2258/monitor-theme-Glyphscape) | `main`（验证版本 1.2.41） | 首页正常 | 见下方说明 | 兼容 |
-
-### 🎏 使用 Glyphscape
-
-按上方部署命令替换主题参数，保留自己的主控地址、探针密钥和管理密钥：
-
-```bash
--e THEME_REPO="https://github.com/Ethan2258/monitor-theme-Glyphscape" \
--e THEME_REF="main" \
-```
-
-- 主题内部标识为 `inkpond`。登录入口跳转到适配器的 `/admin`，可设置锦鲤或幽灵场景、公告、币种和延迟线路，不提供原生 Monitor 的节点管理权限。
-- 三网色块优先匹配主控指定的代表点，再使用主控标注的备用顺序；无样本与探测超时分开处理。双币折算由原主题执行，汇率可能与妙妙屋不同。主控关闭价格时，隐藏主题价格及成本汇总。
-- 今日流量按可见节点最新日统计，流量进制使用主控配置。仅在相邻月计费日期能确定重置日时提供月重置规则。未上报的 Agent 版本、虚拟化和 Swap 等无法还原。
-- 原主题没有转发链、服务商图标、流媒体解锁及回程线路专用视图。这些数据可从妙妙屋兼容接口读取，不会自动变成主题组件。
+| [Ethan2258/monitor-theme-Glyphscape](https://github.com/Ethan2258/monitor-theme-Glyphscape) | `main` | 正常 | 兼容 | 兼容 |
 
 ## 🧠 功能细节
 
