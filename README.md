@@ -28,7 +28,7 @@
 - 双协议兼容：为 Komari 和极简探针主题提供节点、状态、历史图表及实时推送接口。
 - 运行时主题加载：从指定 GitHub 仓库拉取主题，自动识别静态页面或前端构建项目。
 - 主题配置：通过 `/admin` 保存主题设置，也兼容部分主题自带的前端配置页。
-- 实时与历史数据：转发妙妙屋 X 探针数据，持续采样并为兼容接口提供最近 24 小时历史。
+- 实时与历史数据：转发妙妙屋 X 探针数据，持续采样并按主控保留期查询最长 7 天的历史。
 - 主控降载：每个实例共享一条上游 WebSocket 连接，并复用近期快照供多个访客访问。
 - 固定代理范围：仅代理已配置主控的探针接口，`PROBE_TOKEN` 留在服务端。
 
@@ -126,6 +126,21 @@ Komari 主题：
 | --- | --- | --- | --- | --- |
 | [dongbo501/minimalist-probe-doraemon-theme](https://github.com/dongbo501/minimalist-probe-doraemon-theme) | `main` | 正常 | 兼容 | 兼容 |
 | [dongbo501/gloria-universe-monitor-theme](https://github.com/dongbo501/gloria-universe-monitor-theme) | `main` | 正常 | 兼容 | 兼容 |
+| [Ethan2258/monitor-theme-Glyphscape](https://github.com/Ethan2258/monitor-theme-Glyphscape) | `main`（验证版本 1.2.41） | 首页正常 | 见下方说明 | 兼容 |
+
+### 🎏 使用 Glyphscape
+
+按上方部署命令替换主题参数，保留自己的主控地址、探针密钥和管理密钥：
+
+```bash
+-e THEME_REPO="https://github.com/Ethan2258/monitor-theme-Glyphscape" \
+-e THEME_REF="main" \
+```
+
+- 主题内部标识为 `inkpond`。登录入口跳转到适配器的 `/admin`，可设置锦鲤或幽灵场景、公告、币种和延迟线路，不提供原生 Monitor 的节点管理权限。
+- 三网色块优先匹配主控指定的代表点，再使用主控标注的备用顺序；无样本与探测超时分开处理。双币折算由原主题执行，汇率可能与妙妙屋不同。主控关闭价格时，隐藏主题价格及成本汇总。
+- 今日流量按可见节点最新日统计，流量进制使用主控配置。仅在相邻月计费日期能确定重置日时提供月重置规则。未上报的 Agent 版本、虚拟化和 Swap 等无法还原。
+- 原主题没有转发链、服务商图标、流媒体解锁及回程线路专用视图。这些数据可从妙妙屋兼容接口读取，不会自动变成主题组件。
 
 ## 🧠 功能细节
 
@@ -134,6 +149,8 @@ Komari 主题：
 | 接口 | 用途 |
 | --- | --- |
 | `/api/probe` | 获取主控 `/api/public/probe-servers` 探针快照，保留上游提供的计费周期、每日流量、续费与回程路由信息。 |
+| `/api/forward` | 优先使用实时帧中的公开转发链，缺失时读取主控 `/api/public/probe-forward`。 |
+| `/api/provider-logo/{文件名}` | 读取主控公开的带内容哈希的 PNG 图标，不发送探针密钥。 |
 | `/api/series` | 转发主控 `/api/public/probe-series` 历史查询；`metric=system` 查询系统指标。 |
 | `/api/stream` | 通过共享连接转发主控 `/api/public/probe-ws` 实时数据。 |
 | Komari 兼容接口 | `/api/public`、`/api/nodes`、`/api/me`、`/api/records/ping`、`/api/records/load`、HTTP/WebSocket `/api/rpc2` 及 WebSocket `/api/clients`。 |
@@ -143,10 +160,10 @@ Komari 主题：
 
 ### 📊 数据口径与限制
 
-- 历史范围：兼容接口最多返回最近 24 小时实际数据；主题中的 7 天或 90 天选项不会增加覆盖范围。极简探针的 `points` 限制为 60–1440，超出时抽取真实样本，不插值补点。
-- 丢包率：Komari 的 `ping.loss` 使用 0–1 比例，极简探针使用百分比；极简探针窗口汇总是可用样本平均值，不等同于原生后端按探测次数加权的统计。
+- 历史范围：极简探针读取主控 `history_days`（缺失时 1 天，上限 7 天），超过本地缓冲的部分依赖主控聚合数据；Komari 支持显式 `2d` 至 `7d` 范围。极简探针的 `points` 限制为 60–1440，超出时抽取真实样本，不插值补点。
+- 丢包率：Komari 的 `ping.loss` 使用 0–1 比例，极简探针使用百分比；极简探针优先使用主控整窗 `loss_pct`，缺失或裁剪窗口时按可用样本平均。
 - 流量：Komari 节点的 `totalUp/totalDown` 优先表示主控调整后的计费周期用量，缺失时回退开机累计值。`public:queryMetrics` 的 `traffic.up/traffic.down` 为桶内增量，`net.total.up/net.total.down` 为开机累计值。极简探针的 `month_rx/month_tx` 表示当前计费周期，可能不是自然月；`total_rx/total_tx` 是上游累计计数，可能在重启后重置。
-- 缺失指标：通常省略或显示 `unknown`。极简探针为满足主题数字校验，仅在上游缺失时将 `metrics.swap_used`、`metrics.swap_total`、`metrics.procs` 置为 `0`，这些占位值不代表测量结果；离线节点的 `metrics` 为 `null`。
+- 缺失指标：通常省略或显示 `unknown`。极简探针为满足主题数字校验，在上游缺失时对 CPU、内存、磁盘、速率、Swap、进程及今日流量等必需数值使用 `0`，这些占位值不代表测量结果；离线节点的 `metrics` 为 `null`。
 - 节点身份：极简探针 ID 依次基于主控 `id`、`host`、`name` 生成，均缺失时使用列表位置；无 ID 节点改名可能改变身份，重复身份会报错，隐藏节点不进入该协议的列表与历史接口。
 - 连接数：TCP/UDP 连接数字段直接映射主控统计，缺失时省略；数据口径是整机连接数。
 

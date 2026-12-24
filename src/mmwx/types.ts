@@ -28,8 +28,55 @@ export interface ProbeReturnRoute {
   loss?: number | string | null
 }
 
+export interface ProbeConnHistory {
+  // 从旧到新，每格 5 分钟；null 代表未采样，不能按零连接处理。
+  tcp: (number | null)[]
+  udp: (number | null)[]
+}
+
+export interface ProbeUnlock {
+  service: string
+  status: string
+  region?: string
+  tested_at?: string
+}
+
+export interface ProbeForwardChain {
+  name: string
+  end_to_end_ms: number
+  loss_pct: number
+  route_hop?: number
+  route_policy?: string
+  failover_ms?: number
+  routes?: Array<{ name: string; via: string[]; latency_ms: number; loss_pct: number; selected: boolean; selected_by?: string[] }>
+  groups: Array<{
+    name: string
+    role: 'entry' | 'mid' | 'exit'
+    to_next_ms: number
+    loss_pct?: number
+    servers: Array<{ name: string; to_next_ms: number; healthy: boolean; loss_pct?: number; route?: string }>
+  }>
+  bucket_sec: number
+  trend: Array<{ ts: number; e2e_ms: number; loss: number }>
+  traffic?: {
+    days: string[]
+    servers: Array<{ name: string; group: string; role: string; daily_gb: number[]; total_gb: number }>
+    total_gb: number
+  } | null
+  availability_24h?: number | null
+  jitter_ms?: number | null
+  cells?: string
+}
+
 export interface ProbePayload {
   enabled?: boolean
+  forward?: ProbeForwardChain[]
+  show_forward?: boolean
+  show_name?: boolean
+  block_login?: boolean
+  show_price?: boolean
+  history_days?: number
+  tri_isp?: { enabled?: boolean; targets?: Array<{ isp: string; key: string; label: string }> }
   show_globe?: boolean
   show_daily_trend?: boolean
   show_traffic_hotspots?: boolean
@@ -69,6 +116,15 @@ export interface ProbeServer {
   region_city?: string | null
   provider_name?: string | null
   provider_url?: string | null
+  provider_logo?: string | null
+  telecom_paid_peer?: boolean
+  in_docker?: boolean
+  last_seen?: string | number | null
+  conn_history?: ProbeConnHistory
+  traffic_unit?: 'binary' | 'decimal' | string | null
+  return_routes_v6?: ProbeReturnRoute[] | null
+  return_route_hidden?: boolean
+  unlocks?: ProbeUnlock[]
   country?: string | null
   revision?: string | null
   online?: boolean | null
@@ -132,7 +188,7 @@ export interface ProbeServer {
   expires_at?: string | number | null
   renewal_price_cny?: number | string | null
   renewal_price?: number | string | null
-  renewal_cycle?: 'month' | 'quarter' | 'half_year' | 'year' | string | null
+  renewal_cycle?: 'month' | 'quarter' | 'half_year' | 'year' | 'two_year' | 'three_year' | 'five_year' | 'permanent' | string | null
   renewal_currency?: string
   group?: string | null
   tags?: string | null
@@ -157,6 +213,7 @@ export interface ProbeBucket {
   latency?: number | string | null
   current_ms?: number | string | null
   loss_pct?: number | string | null
+  tri_fallback?: number
   buckets?: MmwxProbeSeriesBucket[]
 }
 
@@ -188,9 +245,11 @@ export interface ProbePingSeries {
 
 export interface MmwxProbeSeries {
   key?: string | null
+  isp?: string | null
   label?: string | null
   current_ms?: number | string | null
   loss_pct?: number | string | null
+  tri_fallback?: number
   buckets?: MmwxProbeSeriesBucket[]
 }
 

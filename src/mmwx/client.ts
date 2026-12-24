@@ -38,6 +38,18 @@ export class MmwxClient {
     return this.fetchJson<ProbePayload>(PROBE_PATH)
   }
 
+  public async fetchForward(): Promise<{ enabled?: boolean; chains?: ProbePayload['forward'] }> {
+    return this.fetchJson('/api/public/probe-forward')
+  }
+
+  public async fetchProviderLogo(filename: string): Promise<Response> {
+    if (!/^\d{1,10}\.[0-9a-f]{6,64}\.png$/.test(filename)) throw new UpstreamError('Invalid logo filename', 404)
+    // 主控的内容哈希图片是公开资源，不能附带探针密钥。
+    return fetch(new URL(`/api/public/provider-logo/${filename}`, this.config.mmwxOrigin), {
+      redirect: 'error', signal: AbortSignal.timeout(10_000),
+    })
+  }
+
   public async fetchSeries(query: SeriesQuery): Promise<ProbeSeriesPayload> {
     return this.fetchJson<ProbeSeriesPayload>(SERIES_PATH, query)
   }
@@ -81,6 +93,7 @@ export class MmwxClient {
     }
 
     const response = await fetch(url, {
+      redirect: 'error',
       headers: {
         'X-MMwx-Probe-Token': this.config.probeToken,
       },

@@ -434,7 +434,7 @@ export function toKomariPublicNodes(payload: ProbePayload): KomariPublicNode[] {
       uuid: `mmwx-${index}`,
       name: nodeName(server, index),
       cpu_name: stringOrDefault(server.cpu_name ?? server.cpu_model, 'unknown'),
-      virtualization: stringOrDefault(server.virtualization, 'unknown'),
+      virtualization: stringOrDefault(server.virtualization, server.in_docker ? 'Docker' : 'unknown'),
       arch: stringOrDefault(server.arch, 'unknown'),
       cpu_cores: numberOrUndefined(server.cpu_cores) ?? 0,
       os: stringOrDefault(server.os, 'unknown'),
@@ -443,7 +443,7 @@ export function toKomariPublicNodes(payload: ProbePayload): KomariPublicNode[] {
       region: regionLabel(server),
       mem_total: numberOrUndefined(server.mem_total) ?? 0,
       disk_total: numberOrUndefined(server.disk_total) ?? 0,
-      price: renewalPrice(server),
+      price: payload.show_price === false ? 0 : renewalPrice(server),
       billing_cycle: numberOrUndefined(server.billing_cycle) ?? renewalCycleDays(server.renewal_cycle),
       currency: renewalCurrency(server),
       expired_at: isEmptyDateValue(server.expired_at ?? server.expires_at)
@@ -460,7 +460,7 @@ export function toKomariPublicNodes(payload: ProbePayload): KomariPublicNode[] {
     const tags = mergeTags(stringOrUndefined(server.tags), routeTags(server))
     const hidden = server.hidden === true ? true : undefined
     const createdAt = dateTimeOrUndefined(server.created_at)
-    const updatedAt = dateTimeOrUndefined(server.updated_at)
+    const updatedAt = dateTimeOrUndefined(server.updated_at ?? server.last_seen)
     const remark = publicRemark(server)
     if (cpuPhysicalCores !== undefined) node.cpu_physical_cores = cpuPhysicalCores
     if (swapTotal !== undefined) node.swap_total = swapTotal
@@ -483,6 +483,10 @@ function renewalCycleDays(cycle: unknown): number {
     case 'quarter': return 90
     case 'half_year': return 180
     case 'year': return 365
+    case 'two_year': return 730
+    case 'three_year': return 1095
+    case 'five_year': return 1825
+    case 'permanent': return -1
     default: return 30
   }
 }
@@ -521,14 +525,14 @@ const CARRIER_LABELS: Record<string, string> = {
 const PREMIUM_ROUTES = new Set(['CN2 GIA', 'CTG GIA', '9929', '10099', 'CMIN2'])
 
 function routeTags(server: ProbeServer): string[] {
-  const routes = server.return_routes ?? server.routes
-  if (!Array.isArray(routes) || routes.length === 0) return []
-  return routes
-    .map((route) => {
+  if (server.return_route_hidden) return []
+  const v4 = server.return_routes ?? server.routes ?? []
+  return [...v4, ...(server.return_routes_v6 ?? [])]
+    .map((route, index) => {
       const carrier = CARRIER_LABELS[route.carrier ?? ''] ?? route.carrier ?? ''
       const routeType = stringOrUndefined(route.route_type)
       if (!routeType) return undefined
-      const label = carrier ? `${carrier} ${routeType}` : routeType
+      const label = [index >= v4.length ? 'IPv6' : '', carrier, routeType].filter(Boolean).join(' ')
       const color = PREMIUM_ROUTES.has(routeType.toUpperCase()) ? 'gold' : 'blue'
       return `${label}<${color}>`
     })
@@ -565,7 +569,7 @@ export function toKomariNodeStatus(server: ProbeServer, index: number, now = new
   const periodTraffic = periodTrafficUpDown(server)
   const status: KomariNodeStatus = {
     client: `mmwx-${index}`,
-    time: dateTimeOrDefault(server.updated_at, now),
+    time: dateTimeOrDefault(server.updated_at ?? server.last_seen, now),
     cpu: firstFinite([server.cpu, server.cpu_pct]) ?? 0,
     gpu: numberOrUndefined(server.gpu),
     ram: firstFinite([server.memory, server.mem_used]) ?? 0,

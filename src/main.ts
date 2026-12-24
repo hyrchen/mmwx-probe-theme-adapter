@@ -45,7 +45,7 @@ export async function start(): Promise<ServerHandle> {
       themeManifest: theme.manifest,
     }, historyBuffer)
     const monitor = theme.kind === 'monitor' ? new MonitorDataService(hub, historyBuffer) : undefined
-    const api = createApiRouter(service, { adminToken: config.adminToken, logger, monitor, themeShort: theme.short })
+    const api = createApiRouter(service, { adminToken: config.adminToken, logger, monitor, themeShort: theme.short, upstream: mmwx })
     const server = createHttpServer(config, theme, api, hub, logger, undefined, monitor)
 
     // 历史采样缓冲定时落盘（unref：不阻止停机时的正常退出）。

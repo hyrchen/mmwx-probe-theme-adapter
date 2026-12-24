@@ -155,7 +155,9 @@ function serveAdmin(theme: LoadedTheme, request: IncomingMessage, response: Serv
   if (request.method !== 'GET' && request.method !== 'HEAD') return false
   const url = new URL(request.url ?? '/', 'http://adapter.local')
   if (url.pathname !== '/admin' && !url.pathname.startsWith('/admin/')) return false
-  if (url.pathname === '/admin/dashboard' || url.pathname === '/admin/dashboard/') {
+  // Glyphscape 的登录入口指向 Monitor 节点管理页，只转到本地设置，不开放节点管理。
+  const monitorLogin = theme.kind === 'monitor' && theme.short === 'inkpond' && /^\/admin\/nodes\/?$/.test(url.pathname)
+  if (monitorLogin || url.pathname === '/admin/dashboard' || url.pathname === '/admin/dashboard/') {
     response.writeHead(302, {
       Location: '/admin',
       'Cache-Control': 'no-store',

@@ -225,6 +225,7 @@ function normalizeProbePingSeries(input: ProbeBucket, index: number): ProbeBucke
     ...(stringOrUndefined(input.key) ? { key: stringOrUndefined(input.key) } : {}),
     label,
     ...(stringOrUndefined(input.isp) ? { isp: stringOrUndefined(input.isp) } : {}),
+    ...(input.tri_fallback ? { tri_fallback: input.tri_fallback } : {}),
     current_ms: currentMs ?? -1,
     loss_pct: lossPct ?? 0,
     buckets,
@@ -312,6 +313,9 @@ function normalizeProbeServer(server: ProbeServer, index: number): ProbeServer {
     ...(numberOrUndefined(server.totalDownload) !== undefined ? { totalDownload: numberOrUndefined(server.totalDownload) } : {}),
     ...(numberOrUndefined(server.net_total_up) !== undefined ? { net_total_up: numberOrUndefined(server.net_total_up) } : {}),
     ...(numberOrUndefined(server.net_total_down) !== undefined ? { net_total_down: numberOrUndefined(server.net_total_down) } : {}),
+    ...(server.traffic_unit ? { traffic_unit: server.traffic_unit } : {}),
+    ...(server.last_seen ? { last_seen: server.last_seen } : {}),
+    ...(server.in_docker === true ? { in_docker: true } : {}),
     ...(trafficPeriod ? { trafficPeriod } : {}),
     ...(dailyTraffic.length > 0 ? { daily_traffic: dailyTraffic } : {}),
     ...(stringOrUndefined(server.traffic_source) ? { traffic_source: stringOrUndefined(server.traffic_source) } : {}),
@@ -357,6 +361,8 @@ function normalizeProbeServer(server: ProbeServer, index: number): ProbeServer {
     ...(dateTimeOrUndefined(server.updated_at) ? { updated_at: dateTimeOrUndefined(server.updated_at) } : {}),
     ...(stringOrUndefined(server.public_remark) ? { public_remark: stringOrUndefined(server.public_remark) } : {}),
     ...(ping?.length ? { ping } : {}),
+    ...(server.return_route_hidden ? { return_route_hidden: true } : {}),
+    ...(server.return_routes_v6?.length ? { return_routes_v6: server.return_routes_v6.map(normalizeReturnRoute).filter((route): route is ProbeReturnRoute => route !== undefined) } : {}),
     ...(returnRoutes?.length ? { return_routes: returnRoutes } : {}),
     ...(returnRoutes?.length ? { routes: returnRoutes } : {}),
   }
@@ -369,6 +375,8 @@ function toProbePayload(payload: ProbePayload, source?: ThemeSource): ProbePaylo
   const icon = stringOrUndefined(payload.icon)
   return {
     enabled: payload.enabled !== false,
+    history_days: Number.isFinite(payload.history_days) ? Math.min(7, Math.max(1, Math.floor(payload.history_days!))) : 1,
+    ...(typeof payload.show_price === 'boolean' ? { show_price: payload.show_price } : {}),
     show_globe: payload.show_globe ?? true,
     show_daily_trend: payload.show_daily_trend ?? true,
     show_traffic_hotspots: payload.show_traffic_hotspots ?? true,
@@ -483,8 +491,8 @@ export class KomariDataService {
       theme_settings: themeSettings,
       private_site: false,
       record_enabled: true,
-      record_preserve_time: 24,
-      ping_record_preserve_time: 24,
+      record_preserve_time: (probe.history_days ?? 1) * 24,
+      ping_record_preserve_time: (probe.history_days ?? 1) * 24,
       custom_head: customHeadParts.join(''),
       custom_body: '',
       oauth_enable: false,
@@ -789,7 +797,7 @@ export class KomariDataService {
     return this.snapshotInflight
   }
 
-  private async getSeries(query: SeriesQuery): Promise<ProbeSeriesPayload> {
+  public async getSeries(query: SeriesQuery): Promise<ProbeSeriesPayload> {
     const key = stableKey(query)
     const cached = this.seriesCache.get(key)
     if (cached && cached.expiresAt > Date.now()) {
@@ -867,11 +875,12 @@ function serverIndexFromServerId(serverId: string | number | undefined): number 
 }
 
 function rangeFromQuery(query: SeriesQuery): string {
-  if (typeof query.range === 'string' && /^(?:1h|6h|24h)$/.test(query.range)) return query.range
+  if (typeof query.range === 'string' && /^(?:1h|6h|24h|[2-7]d)$/.test(query.range)) return query.range
   const raw = query.hours
   const hours = typeof raw === 'number' ? raw : Number(raw)
   if (hours <= 1) return '1h'
   if (hours <= 6) return '6h'
+  if (Number.isFinite(hours) && hours > 24) return Math.min(7, Math.ceil(hours / 24)) + 'd'
   return '24h'
 }
 

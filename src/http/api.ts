@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 import type { KomariDataService } from '../komari/service.js'
+import { Writable } from 'node:stream'
+import type { MmwxClient } from '../mmwx/client.js'
 import type { SeriesQuery } from '../mmwx/types.js'
 import type { KomariMeInfo } from '../komari/types.js'
 import { noopLogger, type Logger } from '../log.js'
@@ -16,6 +18,7 @@ export interface ApiRouterOptions {
   logger?: Logger
   monitor?: MonitorDataService
   themeShort?: string
+  upstream?: Pick<MmwxClient, 'fetchForward' | 'fetchProviderLogo'>
 }
 
 type Query = Record<string, string>
@@ -181,7 +184,30 @@ export function createApiRouter(service: KomariDataService, options: ApiRouterOp
           return json(response, 200, envelope(result))
         }
 
+        const logo = url.pathname.match(/^\/api\/provider-logo\/(\d{1,10}\.[0-9a-f]{6,64}\.png)$/)
+        if (logo && options.upstream && (request.method === 'GET' || request.method === 'HEAD')) {
+          const image = await options.upstream.fetchProviderLogo(logo[1])
+          if (!image.ok || !image.body || image.headers.get('content-type')?.split(';')[0] !== 'image/png') {
+            await image.body?.cancel()
+            return json(response, 404, { error: 'logo not found' })
+          }
+          response.writeHead(200, { 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=31536000, immutable' })
+          if (request.method === 'HEAD') {
+            response.end()
+            await image.body.cancel()
+          } else {
+            await image.body.pipeTo(Writable.toWeb(response)).catch(() => logger.warn('服务商图标传输中断'))
+          }
+          return true
+        }
         if (request.method !== 'GET') return methodNotAllowed(response)
+        if (url.pathname === '/api/forward' && options.upstream) {
+          const probe = await service.getRawProbePayload()
+          if (probe.show_forward === false || probe.enabled === false) return json(response, 200, { enabled: false, chains: [] })
+          if (Array.isArray(probe.forward)) return json(response, 200, { enabled: true, chains: probe.forward })
+          const result = await options.upstream.fetchForward()
+          return json(response, 200, { enabled: result.enabled !== false, chains: result.enabled === false ? [] : result.chains ?? [] })
+        }
         if (options.monitor) {
           if (url.pathname === '/api/nodes') return json(response, 200, await options.monitor.getSnapshot())
           if (url.pathname === '/api/me') {
@@ -189,12 +215,19 @@ export function createApiRouter(service: KomariDataService, options: ApiRouterOp
             return json(response, 200, {
               authed: Boolean(getAdminSessionMe(request, options.adminToken)),
               site_name: pub.sitename, public_page: true, github: false,
+              history_days: pub.record_preserve_time / 24,
             })
           }
           const history = url.pathname.match(/^\/api\/nodes\/([^/]+)\/metrics$/)
           if (history) return json(response, 200, await options.monitor.getHistory(history[1], url.searchParams))
           if (url.pathname === `/api/themes/${encodeURIComponent(options.themeShort ?? '')}/config`) {
-            return json(response, 200, await service.getThemeSettings())
+            const settings = await service.getThemeSettings()
+            if (options.themeShort === 'inkpond') {
+              // Glyphscape 将缺价节点标作免费；主控隐藏价格时一并关闭成本汇总。
+              const probe = await service.getProbePayload()
+              if (probe.show_price === false) return json(response, 200, { ...settings, show_price: false, show_cost: false })
+            }
+            return json(response, 200, settings)
           }
         }
         if (url.pathname === '/api/probe') {

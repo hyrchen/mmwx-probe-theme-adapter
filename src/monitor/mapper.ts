@@ -19,7 +19,7 @@ export function numericId(identity: string): number {
 
 function number(...values: unknown[]): number | undefined {
   for (const value of values) {
-    if (value === null || value === undefined || value === '' || typeof value === 'boolean') continue
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) continue
     const parsed = Number(value)
     if (Number.isFinite(parsed)) return parsed
   }
@@ -34,10 +34,47 @@ function seconds(value: unknown): number | undefined {
   if (value === null || value === undefined || value === '') return undefined
   const numeric = number(value)
   const ms = numeric === undefined ? Date.parse(String(value)) : numeric < 1e12 ? numeric * 1000 : numeric
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined
+  return Number.isFinite(new Date(ms).getTime()) ? Math.floor(ms / 1000) : undefined
 }
 
-export function toMonitorNode(server: ProbeServer, index: number, updatedAt?: ProbePayload['updatedAt']): MonitorNode {
+// 主控给出的日历日期不应因 RFC3339 时区偏移而跨日。
+function calendarDate(value: unknown): string | undefined {
+  const date = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})(?:$|T| )/.exec(value)?.[1]
+  if (date) {
+    const day = new Date(date)
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date ? date : undefined
+  }
+  const timestamp = seconds(value)
+  return timestamp === undefined ? undefined : new Date(timestamp * 1000).toISOString().slice(0, 10)
+}
+
+// 只有相邻月份同一重置日（允许月末截断）才可推断月付流量规则。
+function resetDay(start?: string, end?: string): number | undefined {
+  if (!start || !end) return undefined
+  const [y, m, d] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  if ((ey - y) * 12 + em - m !== 1) return undefined
+  const day = Math.max(d, ed)
+  const clamped = (year: number, month: number) => Math.min(day, new Date(Date.UTC(year, month, 0)).getUTCDate())
+  return d === clamped(y, m) && ed === clamped(ey, em) ? day : undefined
+}
+
+// 与官方 todayTrafficTotal 一致：全体可见节点共用最新一天，不把离线节点的旧日数据加入今日合计。
+function latestTrafficDate(servers: ProbeServer[]): string {
+  let latest = ''
+  for (const server of servers) {
+    if (server.hidden) continue
+    for (const row of server.daily_traffic ?? []) {
+      if (row.date && row.date > latest && calendarDate(row.date) === row.date) latest = row.date
+    }
+  }
+  return latest
+}
+
+export function toMonitorNode(
+  server: ProbeServer, index: number, updatedAt?: ProbePayload['updatedAt'],
+  trafficDate = latestTrafficDate([server]), showPrice = true,
+): MonitorNode {
   const base = toKomariNode(server, index)
   const mode = text(server.traffic_stats_mode, server.traffic_limit_type)
   const trafficMode = ({ both: 'sum', upload: 'up', download: 'down', max: 'max', sum: 'sum', up: 'up', down: 'down' } as Record<string, string>)[mode ?? 'both']
@@ -53,24 +90,40 @@ export function toMonitorNode(server: ProbeServer, index: number, updatedAt?: Pr
     monthRx = trafficMode === 'down' ? billed : 0
   }
   // MMWX 的累计计数仅覆盖当前开机周期，不能混用计费周期字段。
-  const totalTx = number(server.cumulative_up, server.boot_traffic_up, server.net_total_up, server.totalUpload)
-  const totalRx = number(server.cumulative_down, server.boot_traffic_down, server.net_total_down, server.totalDownload)
+  const totalTx = number(server.boot_traffic_up, server.cumulative_up, server.net_total_up, server.totalUpload)
+  const totalRx = number(server.boot_traffic_down, server.cumulative_down, server.net_total_down, server.totalDownload)
+  const daily = server.daily_traffic?.find(row => row.date === trafficDate)
+  const monthStart = calendarDate(server.period_start)
   const renewal = text(server.renewal_cycle)
-  const billingCycle = ({ month: 'monthly', quarter: 'quarterly', half_year: 'semiannual', year: 'yearly' } as Record<string, string>)[renewal ?? '']
+  const billingCycle = ({
+    month: 'monthly', quarter: 'quarterly', half_year: 'semiannual', year: 'yearly',
+    two_year: 'biennial', three_year: 'triennial', five_year: '60m', permanent: 'once',
+  } as Record<string, string>)[renewal ?? '']
     ?? ({ '-1': 'once', '30': 'monthly', '90': 'quarterly', '180': 'semiannual', '365': 'yearly', '730': 'biennial', '1095': 'triennial', '1825': '60m' } as Record<string, string>)[String(number(server.billing_cycle))]
-  const expiry = seconds(server.expired_at ?? server.expires_at)
-  const country = text(server.region_country, server.country, server.region)?.toUpperCase()
+  // 只有人民币折算价时不能套用原币种，否则主题会二次换汇。
+  const original = number(server.price, server.renewal_price)
+  const price = original ?? number(server.renewal_price_cny)
+  const currency = original === undefined ? 'CNY' : text(server.currency, server.renewal_currency)?.toUpperCase() ?? 'CNY'
+  const expiry = calendarDate(server.expired_at ?? server.expires_at)
+  const now = new Date()
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const snapshotTime = seconds(updatedAt) ?? Math.floor(now.getTime() / 1000)
+  const lastSeen = seconds(server.last_seen) ?? seconds(server.updated_at)
+    ?? (server.online === false ? 0 : snapshotTime)
+  const country = [server.region_country, server.country, server.region]
+    .map(value => text(value)?.toUpperCase()).find(code => code && /^[A-Z]{2}$/.test(code))
+  // Glyphscape 直接调用 cpu.toFixed、load.map，并对全站网速求和，不能给这些字段传 undefined。
   const metrics: MonitorNode['metrics'] = server.online === false ? null : {
-    cpu: base.cpu,
-    mem_used: base.ram?.used,
-    mem_total: base.ram?.total,
-    disk_used: base.disk?.used,
-    disk_total: base.disk?.total,
+    cpu: base.cpu ?? 0,
+    mem_used: base.ram?.used ?? 0,
+    mem_total: base.ram?.total ?? 0,
+    disk_used: base.disk?.used ?? 0,
+    disk_total: base.disk?.total ?? 0,
     // Monitor 主题要求这些字段为数字；上游缺失时仅在此协议层用 0 占位。
     swap_used: number(server.swap) ?? 0,
     swap_total: number(server.swap_total) ?? 0,
-    net_rx: base.network?.down,
-    net_tx: base.network?.up,
+    net_rx: base.network?.down ?? 0,
+    net_tx: base.network?.up ?? 0,
     total_rx: totalRx,
     total_tx: totalTx,
     month_rx: monthRx,
@@ -79,38 +132,44 @@ export function toMonitorNode(server: ProbeServer, index: number, updatedAt?: Pr
     udp: number(server.udp_connections),
     procs: number(server.process) ?? 0,
     uptime: number(server.uptime),
-    load: base.load?.load1 === undefined ? undefined : [base.load.load1, base.load.load5, base.load.load15].filter((v): v is number => v !== undefined),
+    load: [base.load?.load1, base.load?.load5, base.load?.load15].filter((v): v is number => v !== undefined),
   }
   return {
     id: numericId(serverIdentity(server, index)),
     name: text(server.name) ?? `Node ${index + 1}`,
     online: server.online !== false,
     public: server.hidden !== true,
-    last_seen: seconds(server.updated_at ?? updatedAt) ?? (server.online !== false ? Math.floor(Date.now() / 1000) : undefined),
+    last_seen: lastSeen,
+    last_seen_ago: lastSeen > 0 ? Math.max(0, snapshotTime - lastSeen) : null,
     metrics,
-    country: country && /^[A-Z]{2}$/.test(country) ? country : undefined,
+    country: country ?? '',
     group: text(server.group),
-    sort: number(server.weight),
-    os: text(server.os),
-    kernel: text(server.kernel_version, server.kernel),
-    arch: text(server.arch),
-    virt: text(server.virtualization),
-    cpu_name: text(server.cpu_name, server.cpu_model),
-    cpu_cores: number(server.cpu_cores),
-    mem_total: number(server.mem_total),
-    swap_total: number(server.swap_total),
-    disk_total: number(server.disk_total),
-    price: number(server.price, server.renewal_price, server.renewal_price_cny),
-    currency: text(server.currency, server.renewal_currency) ?? (server.renewal_price_cny != null ? 'CNY' : undefined),
-    billing_cycle: billingCycle,
-    expires_at: expiry === undefined ? undefined : new Date(expiry * 1000).toISOString().slice(0, 10),
-    expires_in: expiry === undefined ? undefined : Math.ceil((expiry * 1000 - Date.now()) / 86_400_000),
+    public_remark: text(server.public_remark),
+    sort: number(server.weight) ?? index,
+    os: text(server.os) ?? '',
+    kernel: text(server.kernel_version, server.kernel) ?? '',
+    arch: text(server.arch) ?? '',
+    virt: text(server.virtualization) ?? (server.in_docker ? 'Docker' : ''),
+    cpu_name: text(server.cpu_name, server.cpu_model) ?? '',
+    cpu_cores: number(server.cpu_cores, server.cpu_physical_cores, server.cpu_threads) ?? 0,
+    mem_total: number(server.mem_total) ?? 0,
+    swap_total: number(server.swap_total) ?? 0,
+    disk_total: number(server.disk_total) ?? 0,
+    price: showPrice ? price : undefined,
+    currency: showPrice && price !== undefined ? currency : '',
+    billing_cycle: showPrice ? billingCycle : undefined,
+    expires_at: expiry ?? null,
+    expires_in: expiry ? (Date.parse(expiry) - today) / 86_400_000 : null,
+    traffic_base: server.traffic_unit === 'decimal' ? 1000 : 1024,
     traffic_limit: number(server.traffic_limit),
     traffic_mode: trafficMode,
     month_tx: monthTx,
     month_rx: monthRx,
     month_used: billed,
-    month_start: seconds(server.period_start),
+    month_start: monthStart,
+    traffic_reset_day: server.traffic_used_scope === 'counter_since_reset' ? undefined : resetDay(monthStart, calendarDate(server.period_end)),
+    day_tx: number(daily?.uplink) ?? 0,
+    day_rx: number(daily?.downlink) ?? 0,
     total_tx: totalTx,
     total_rx: totalRx,
   }
@@ -118,9 +177,10 @@ export function toMonitorNode(server: ProbeServer, index: number, updatedAt?: Pr
 
 export function toMonitorSnapshot(payload: ProbePayload): { nodes: MonitorNode[] } {
   const ids = new Set<number>()
+  const trafficDate = latestTrafficDate(payload.servers)
   const nodes = payload.servers.flatMap((server, index) => {
     if (server.hidden === true) return []
-    const node = toMonitorNode(server, index, payload.updatedAt)
+    const node = toMonitorNode(server, index, payload.updatedAt, trafficDate, payload.show_price)
     if (ids.has(node.id)) throw new Error('MMWX nodes must have distinct id, host or name')
     ids.add(node.id)
     return [node]
