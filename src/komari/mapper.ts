@@ -1,4 +1,6 @@
 import type { MmwxMetricPoint, MmwxProbeSeries, MmwxSystemMetricSeries, MmwxSystemSeries, MmwxSystemSeriesPoint, ProbeBucket, ProbePingSeries, ProbePayload, ProbeSeriesPayload, ProbeServer } from '../mmwx/types.js'
+import { formatNodeName, resolveCountry } from '../name-format.js'
+import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 import type {
   KomariLoad,
   KomariLoadRecord,
@@ -115,14 +117,20 @@ function trafficPeriod(server: ProbeServer): string | undefined {
   return undefined
 }
 
-function nodeName(server: ProbeServer, index: number): string {
-  return server.name?.trim() || server.host?.trim() || `MMWX Node ${index + 1}`
+function nodeName(server: ProbeServer, index: number, parts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): string {
+  const fallback = server.host?.trim() || `MMWX Node ${index + 1}`
+  return formatNodeName(parts, {
+    name: server.name?.trim() || fallback,
+    fallback,
+    country: resolveCountry(server),
+    providerName: typeof server.provider_name === 'string' ? server.provider_name : undefined,
+  })
 }
 
-export function toKomariNode(server: ProbeServer, index: number): KomariNode {
+export function toKomariNode(server: ProbeServer, index: number, nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): KomariNode {
   const node: KomariNode = {
     uuid: `mmwx-${index}`,
-    name: nodeName(server, index),
+    name: nodeName(server, index, nameParts),
     online: server.online !== false,
   }
   const region = server.region?.trim() || server.country?.trim()
@@ -428,11 +436,11 @@ function publicRemark(server: ProbeServer): string | undefined {
     || undefined
 }
 
-export function toKomariPublicNodes(payload: ProbePayload): KomariPublicNode[] {
+export function toKomariPublicNodes(payload: ProbePayload, nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): KomariPublicNode[] {
   return payload.servers.map((server, index) => {
     const node: KomariPublicNode = {
       uuid: `mmwx-${index}`,
-      name: nodeName(server, index),
+      name: nodeName(server, index, nameParts),
       cpu_name: stringOrDefault(server.cpu_name ?? server.cpu_model, 'unknown'),
       virtualization: stringOrDefault(server.virtualization, server.in_docker ? 'Docker' : 'unknown'),
       arch: stringOrDefault(server.arch, 'unknown'),

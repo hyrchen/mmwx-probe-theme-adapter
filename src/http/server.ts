@@ -275,6 +275,27 @@ textarea{min-height:110px;resize:vertical}
 .empty{text-align:center;padding:72px 24px;color:#475569}
 .empty h2{font-size:20px;margin:0;color:#1e293b}
 .empty p{margin:8px 0 0;color:var(--muted);font-size:14px}
+.preset-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chip-add{border:1px solid var(--border);background:#f8fafc;color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.chip-add:hover{border-color:var(--brand);color:var(--brand);background:#eff6ff}
+.add-row{display:flex;gap:8px}
+.add-row input{flex:1;min-width:0}
+.add-row .btn{padding:9px 16px;flex:none}
+.parts{display:flex;flex-wrap:wrap;gap:8px;min-height:44px;padding:8px;border:1px dashed #cbd5e1;border-radius:12px;background:#f8fafc}
+.parts-empty{font-size:13px;color:var(--muted);padding:4px 6px}
+.part{display:inline-flex;align-items:center;gap:6px;padding:6px 8px 6px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font-size:13px;font-weight:600;cursor:grab;user-select:none;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+.part.dragging{opacity:.45}
+.part.drag-over{border-color:var(--brand);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.part .grip{color:#94a3b8;font-size:12px;letter-spacing:-1px}
+.part .part-label{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.part .part-x{border:0;background:transparent;color:#94a3b8;font-size:16px;line-height:1;cursor:pointer;padding:0 2px;border-radius:6px}
+.part .part-x:hover{color:#dc2626;background:#fee2e2}
+.preview{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#f8fafc}
+.preview-card{display:flex;align-items:center;gap:8px;min-height:30px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:14px;font-weight:700}
+.preview-flag{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:18px;padding:0 4px;border-radius:4px;background:#e2e8f0;color:#334155;font-size:10px;font-weight:700;letter-spacing:.4px;flex:none}
+.preview-name{min-width:0;overflow-wrap:anywhere}
+.preview-raw{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.preview-raw code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#eef2f7;color:#334155;border-radius:6px;padding:2px 6px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -297,6 +318,10 @@ const html=(v)=>String(v).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"
 const label=(v)=>typeof v==="string"?v:v&&typeof v==="object"?(v["zh-CN"]||v.zh||v.en||Object.values(v)[0]||""):"";
 const parseOptions=(v)=>Array.isArray(v)?v:String(v||"").split(",").map((x)=>x.trim()).filter(Boolean);
 let verified=false;
+let nameParts=[{type:"name"}];
+let nameSample={name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT"};
+let dragIndex=null;
+const NAME_PART_LIMIT=20;
 async function json(url,init){
  const r=await fetch(url,init);
  const text=await r.text();
@@ -332,6 +357,126 @@ function collect(){
  }
  return out;
 }
+function nameCardHtml(){return '<div class="card name-card"><div class="card-head"><span class="dot"></span>节点名称透传</div><div class="fields"><div class="field"><label>组成片段</label><p class="hint" style="margin:-2px 0 10px">选择片段并拖动排序，最终按顺序用空格连接后写入节点 name；点 × 移除。</p><div class="preset-row"><button type="button" class="chip-add" data-add-part="name">+ 节点名称</button><button type="button" class="chip-add" data-add-part="flag">+ 国家旗帜</button><button type="button" class="chip-add" data-add-part="provider">+ 服务商名称</button></div><div class="add-row"><input id="name-custom-text" type="text" maxlength="64" placeholder="输入自定义文本，例如 · 或前缀"><button type="button" class="btn" id="name-add-text">添加文本</button></div></div><div class="field"><label>片段顺序</label><div class="parts" id="name-parts"></div></div><div class="field"><label>实时示例</label><div class="preview"><div class="preview-card"><span class="preview-flag" id="name-preview-flag">KR</span><span class="preview-name" id="name-preview-text"></span></div><div class="preview-raw">实际传入 name：<code id="name-preview-raw"></code></div></div><p class="hint">示例优先读取主控第一台节点；主题会按节点 country 自绘国旗，若名称里再加「国家旗帜」可能出现重复图标。</p></div></div><div class="actions"><button class="btn" id="save-name" disabled>保存节点名称设置</button><p class="msg" id="name-msg"></p></div></div>'}
+function normalizeNameParts(raw){
+ const out=[];
+ if(Array.isArray(raw)){
+  for(const part of raw){
+   if(!part||typeof part!=="object"||out.length>=NAME_PART_LIMIT)continue;
+   if(part.type==="name"||part.type==="flag"||part.type==="provider")out.push({type:part.type});
+   else if(part.type==="text"&&typeof part.text==="string"&&part.text.trim())out.push({type:"text",text:part.text.trim().slice(0,64)});
+  }
+ }
+ return out.length?out:[{type:"name"}];
+}
+function namePartLabel(part){return part.type==="name"?"节点名称":part.type==="flag"?"国家旗帜":part.type==="provider"?"服务商名称":'文本："'+part.text+'"'}
+function isRegionalIndicator(ch){const cp=ch.codePointAt(0);return cp>=0x1F1E6&&cp<=0x1F1FF}
+function cleanServerName(raw,country){
+ const name=String(raw||"").trim();
+ if(!/^[A-Z]{2}$/.test(country||""))return name;
+ const chars=Array.from(name);let i=0;
+ while(i<chars.length&&/\\s/.test(chars[i]))i++;
+ if(i+1<chars.length&&isRegionalIndicator(chars[i])&&isRegionalIndicator(chars[i+1])){
+  i+=2;while(i<chars.length&&/\\s/.test(chars[i]))i++;
+  const rest=chars.slice(i).join("").trim();
+  if(rest)return rest;
+ }
+ return name;
+}
+function flagEmojiFor(country){if(!/^[A-Z]{2}$/.test(country||""))return "";return String.fromCodePoint(0x1F1E6+country.charCodeAt(0)-65,0x1F1E6+country.charCodeAt(1)-65)}
+function composeName(parts,sample){
+ const country=/^[A-Z]{2}$/.test(sample.country||"")?sample.country:"";
+ const clean=cleanServerName(sample.name,country);
+ const values=[];
+ for(const part of parts){
+  let value="";
+  if(part.type==="name")value=clean;
+  else if(part.type==="flag")value=flagEmojiFor(country);
+  else if(part.type==="provider")value=String(sample.provider||"").trim();
+  else if(part.type==="text")value=String(part.text||"");
+  if(value)values.push(value);
+ }
+ return values.join(" ").trim()||clean;
+}
+async function loadNameSample(){
+ try{
+  const probe=await json("/api/probe");
+  const servers=Array.isArray(probe&&probe.servers)?probe.servers:[];
+  const server=servers.find((item)=>item&&item.hidden!==true)||servers[0];
+  if(server){
+   const country=[server.region_country,server.country,server.region].map((value)=>typeof value==="string"?value.trim().toUpperCase():"").find((value)=>/^[A-Z]{2}$/.test(value))||"";
+   const name=(typeof server.name==="string"&&server.name.trim())||(typeof server.host==="string"&&server.host.trim())||"Node 1";
+   const provider=typeof server.provider_name==="string"?server.provider_name.trim():"";
+   return {name:name,country:country,provider:provider};
+  }
+ }catch(e){}
+ return {name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT"};
+}
+function renderNamePreview(){
+ const text=composeName(nameParts,nameSample);
+ const country=/^[A-Z]{2}$/.test(nameSample.country||"")?nameSample.country:"";
+ const flag=document.getElementById("name-preview-flag");
+ const preview=document.getElementById("name-preview-text");
+ const raw=document.getElementById("name-preview-raw");
+ if(flag){flag.textContent=country||"--";flag.style.display=country?"":"none"}
+ if(preview)preview.textContent=text;
+ if(raw)raw.textContent=text;
+}
+function renderNameParts(){
+ const list=document.getElementById("name-parts");
+ if(!list)return;
+ if(!nameParts.length)list.innerHTML='<span class="parts-empty">至少保留一项，否则保存时会提示</span>';
+ else list.innerHTML=nameParts.map((part,index)=>'<div class="part" draggable="true" data-index="'+index+'"><span class="grip">⋮⋮</span><span class="part-label">'+html(namePartLabel(part))+'</span><button type="button" class="part-x" data-remove="'+index+'" title="移除">×</button></div>').join("");
+ for(const el of list.querySelectorAll(".part")){
+  el.addEventListener("dragstart",(event)=>{dragIndex=Number(el.getAttribute("data-index"));if(event.dataTransfer){event.dataTransfer.effectAllowed="move";try{event.dataTransfer.setData("text/plain",String(dragIndex))}catch(e){}}el.classList.add("dragging")});
+  el.addEventListener("dragend",()=>{dragIndex=null;el.classList.remove("dragging");for(const item of list.querySelectorAll(".part"))item.classList.remove("drag-over")});
+  el.addEventListener("dragover",(event)=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect="move";el.classList.add("drag-over")});
+  el.addEventListener("dragleave",()=>el.classList.remove("drag-over"));
+  el.addEventListener("drop",(event)=>{
+   event.preventDefault();
+   const to=Number(el.getAttribute("data-index"));
+   let from=dragIndex;
+   if(from===null&&event.dataTransfer){const raw=event.dataTransfer.getData("text/plain");if(/^\\d+$/.test(raw))from=Number(raw)}
+   if(from===null||!Number.isInteger(from)||from<0||from>=nameParts.length||!Number.isInteger(to)||to<0||to>=nameParts.length||from===to){renderNameParts();return}
+   const moved=nameParts.splice(from,1)[0];
+   nameParts.splice(to,0,moved);
+   dragIndex=null;
+   renderNameParts();
+  });
+ }
+ for(const button of list.querySelectorAll("[data-remove]")){button.onclick=()=>{nameParts.splice(Number(button.getAttribute("data-remove")),1);renderNameParts()}}
+ renderNamePreview();
+}
+function addNamePart(part,msg){
+ if(nameParts.length>=NAME_PART_LIMIT){flash(msg,"error","最多添加 "+NAME_PART_LIMIT+" 个片段");return false}
+ nameParts.push(part);renderNameParts();return true;
+}
+function attachNameEditor(){
+ if(!document.getElementById("name-parts"))return;
+ const msg=document.getElementById("name-msg");
+ for(const button of app.querySelectorAll("[data-add-part]")){
+  button.onclick=()=>{const type=button.getAttribute("data-add-part");if(type==="name"||type==="flag"||type==="provider")addNamePart({type:type},msg)};
+ }
+ const input=document.getElementById("name-custom-text");
+ const addText=()=>{
+  const text=(input&&input.value||"").trim();
+  if(!text){flash(msg,"error","请输入自定义文本");return}
+  if(addNamePart({type:"text",text:text.slice(0,64)},msg)&&input)input.value="";
+ };
+ const addButton=document.getElementById("name-add-text");
+ if(addButton)addButton.onclick=addText;
+ if(input)input.onkeydown=(event)=>{if(event.key==="Enter"){event.preventDefault();addText()}};
+ const save=document.getElementById("save-name");
+ if(save)save.onclick=async()=>{
+  try{
+   if(!verified)throw new Error("请先验证 ADMIN_TOKEN");
+   if(!nameParts.length)throw new Error("至少保留一个名称片段");
+   await json("/api/admin/adapter/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name_parts:nameParts})});
+   flash(msg,"ok","节点名称设置已保存");
+  }catch(e){flash(msg,"error",e.message||e)}
+ };
+ renderNameParts();
+}
 async function boot(){
  try{
  const pub=await json("/api/public");
@@ -341,27 +486,33 @@ async function boot(){
  const settings=await json("/api/admin/theme/settings").catch(()=>pub.theme_settings||{});
   const me=await json("/api/me").catch(()=>null);
    verified=Boolean(me&&(me.logged_in||me.authed));
+  const adapterSettings=await json("/api/admin/adapter/settings").catch(()=>null);
+  nameParts=normalizeNameParts(adapterSettings&&adapterSettings.name_parts);
+  nameSample=await loadNameSample();
   if(!cfg){
-   app.innerHTML=authCard()+'<div class="card"><div class="empty"><h2>当前主题未声明可配置项</h2>'+(meta.frontendThemeManagement?'<p>当前主题提供前端配置页面，请先完成管理员验证，再访问 <a href="/?view=theme-manage">/?view=theme-manage</a> 进行设置。</p>':"")+'</div></div>';
+   app.innerHTML=authCard()+nameCardHtml()+'<div class="card"><div class="empty"><h2>当前主题未声明可配置项</h2>'+(meta.frontendThemeManagement?'<p>当前主题提供前端配置页面，请先完成管理员验证，再访问 <a href="/?view=theme-manage">/?view=theme-manage</a> 进行设置。</p>':"")+'</div></div>';
    attachAuth();
+   attachNameEditor();
    return
   }
   const type=String(cfg.type||"managed").toLowerCase();
-  if(type==="redirect"){app.innerHTML=authCard()+'<div class="card"><div class="empty"><h2>主题配置使用跳转页面</h2><p><a href="'+html(cfg.data||"#")+'">'+html(cfg.data||"打开")+'</a></p></div></div>';attachAuth();return}
-  if(type==="raw"){app.innerHTML=authCard()+'<div class="card"><iframe sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts" style="width:100%;height:70vh;border:0;display:block" srcdoc="'+html(cfg.data||"")+'"></iframe></div>';attachAuth();return}
+  if(type==="redirect"){app.innerHTML=authCard()+nameCardHtml()+'<div class="card"><div class="empty"><h2>主题配置使用跳转页面</h2><p><a href="'+html(cfg.data||"#")+'">'+html(cfg.data||"打开")+'</a></p></div></div>';attachAuth();attachNameEditor();return}
+  if(type==="raw"){app.innerHTML=authCard()+nameCardHtml()+'<div class="card"><iframe sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts" style="width:100%;height:70vh;border:0;display:block" srcdoc="'+html(cfg.data||"")+'"></iframe></div>';attachAuth();attachNameEditor();return}
   const fields=Array.isArray(cfg.data)?cfg.data:[];
-  app.innerHTML=authCard()+'<div class="card"><div class="card-head"><span class="dot"></span>主题配置</div><div class="fields">'+fields.map((f)=>renderField(f,settings)).join("")+'</div><div class="actions"><button class="btn" id="save" disabled>保存主题配置</button><p class="msg" id="save-msg"></p></div></div>';
+  app.innerHTML=authCard()+nameCardHtml()+'<div class="card"><div class="card-head"><span class="dot"></span>主题配置</div><div class="fields">'+fields.map((f)=>renderField(f,settings)).join("")+'</div><div class="actions"><button class="btn" id="save" disabled>保存主题配置</button><p class="msg" id="save-msg"></p></div></div>';
   attachAuth();
   attachSave();
+  attachNameEditor();
  }catch(e){app.innerHTML='<div class="card"><div class="empty"><h2>加载失败</h2><p class="msg error">'+html(e.message||e)+'</p></div></div>'}
 }
  function authCard(){return '<div class="card"><div class="card-head"><span class="dot"></span>管理员验证</div><div class="actions"><div class="field"><label>ADMIN_TOKEN</label><input id="admin-token" type="password" autocomplete="current-password"></div><button class="btn" id="verify">验证</button><button class="btn" id="logout" disabled>退出登录</button><p class="msg" id="auth-msg"></p></div></div>'}
  function flash(element,className,text){if(!element)return;clearTimeout(element._timer);element.className="msg "+className;element.textContent=text;element._timer=setTimeout(()=>{element.textContent="";element.className="msg"},3000)}
  function updateAuthState(){
-  const verify=document.getElementById("verify"), logout=document.getElementById("logout"), save=document.getElementById("save");
+  const verify=document.getElementById("verify"), logout=document.getElementById("logout"), save=document.getElementById("save"), saveName=document.getElementById("save-name");
   if(verify)verify.disabled=verified;
   if(logout)logout.disabled=!verified;
   if(save)save.disabled=!verified;
+  if(saveName)saveName.disabled=!verified;
  }
  function attachAuth(){
   const button=document.getElementById("verify"), logout=document.getElementById("logout");

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { ProbePayload, ProbeServer } from '../mmwx/types.js'
 import { serverIdentity } from '../mmwx/identity.js'
 import { toKomariNode } from '../komari/mapper.js'
+import { formatNodeName, resolveCountry } from '../name-format.js'
+import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 
 export interface MonitorNode {
   id: number
@@ -74,6 +76,7 @@ function latestTrafficDate(servers: ProbeServer[]): string {
 export function toMonitorNode(
   server: ProbeServer, index: number, updatedAt?: ProbePayload['updatedAt'],
   trafficDate = latestTrafficDate([server]), showPrice = true,
+  nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts,
 ): MonitorNode {
   const base = toKomariNode(server, index)
   const mode = text(server.traffic_stats_mode, server.traffic_limit_type)
@@ -110,8 +113,14 @@ export function toMonitorNode(
   const snapshotTime = seconds(updatedAt) ?? Math.floor(now.getTime() / 1000)
   const lastSeen = seconds(server.last_seen) ?? seconds(server.updated_at)
     ?? (server.online === false ? 0 : snapshotTime)
-  const country = [server.region_country, server.country, server.region]
-    .map(value => text(value)?.toUpperCase()).find(code => code && /^[A-Z]{2}$/.test(code))
+  const country = resolveCountry(server)
+  const fallbackName = `Node ${index + 1}`
+  const name = formatNodeName(nameParts, {
+    name: text(server.name) ?? fallbackName,
+    fallback: fallbackName,
+    country,
+    providerName: text(server.provider_name),
+  })
   // Glyphscape 直接调用 cpu.toFixed、load.map，并对全站网速求和，不能给这些字段传 undefined。
   const metrics: MonitorNode['metrics'] = server.online === false ? null : {
     cpu: base.cpu ?? 0,
@@ -136,7 +145,7 @@ export function toMonitorNode(
   }
   return {
     id: numericId(serverIdentity(server, index)),
-    name: text(server.name) ?? `Node ${index + 1}`,
+    name,
     online: server.online !== false,
     public: server.hidden !== true,
     last_seen: lastSeen,
@@ -175,12 +184,12 @@ export function toMonitorNode(
   }
 }
 
-export function toMonitorSnapshot(payload: ProbePayload): { nodes: MonitorNode[] } {
+export function toMonitorSnapshot(payload: ProbePayload, nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): { nodes: MonitorNode[] } {
   const ids = new Set<number>()
   const trafficDate = latestTrafficDate(payload.servers)
   const nodes = payload.servers.flatMap((server, index) => {
     if (server.hidden === true) return []
-    const node = toMonitorNode(server, index, payload.updatedAt, trafficDate, payload.show_price)
+    const node = toMonitorNode(server, index, payload.updatedAt, trafficDate, payload.show_price, nameParts)
     if (ids.has(node.id)) throw new Error('MMWX nodes must have distinct id, host or name')
     ids.add(node.id)
     return [node]

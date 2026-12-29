@@ -1,4 +1,4 @@
-import { describeConfig, loadConfig, HISTORY_BUFFER_PATH, THEME_SETTINGS_PATH } from './config.js'
+import { describeConfig, loadConfig, ADAPTER_SETTINGS_PATH, HISTORY_BUFFER_PATH, THEME_SETTINGS_PATH } from './config.js'
 import { MmwxClient } from './mmwx/client.js'
 import { ProbeHistoryBuffer } from './mmwx/history-buffer.js'
 import { FileHistoryBufferStore } from './mmwx/history-store.js'
@@ -10,6 +10,7 @@ import { createLogger, logError, logInfo } from './log.js'
 import { loadTheme } from './theme/loader.js'
 import { FileThemeSettingsStore } from './theme/settings-store.js'
 import { MonitorDataService } from './monitor/service.js'
+import { AdapterSettingsService, FileAdapterSettingsStore, defaultAdapterSettings } from './settings/adapter-settings.js'
 
 const HISTORY_FLUSH_INTERVAL_MS = 5 * 60 * 1000
 
@@ -17,6 +18,16 @@ export async function start(): Promise<ServerHandle> {
   const config = loadConfig(process.env)
   const logger = createLogger([config.probeToken])
   logger.info(`启动配置：${describeConfig(config)}`)
+  const adapterSettingsStore = new FileAdapterSettingsStore(ADAPTER_SETTINGS_PATH)
+  let initialAdapterSettings = defaultAdapterSettings()
+  try {
+    initialAdapterSettings = await adapterSettingsStore.read()
+  } catch (error) {
+    logger.warn('节点名称设置读取失败，使用默认值', {
+      reason: error instanceof Error ? error.message : 'unknown error',
+    })
+  }
+  const adapterSettings = new AdapterSettingsService(adapterSettingsStore, initialAdapterSettings)
   const mmwx = new MmwxClient(config)
   const historyBuffer = new ProbeHistoryBuffer()
   const historyStore = new FileHistoryBufferStore(HISTORY_BUFFER_PATH)
@@ -43,9 +54,9 @@ export async function start(): Promise<ServerHandle> {
       themeSettings: theme.themeSettings,
       themeSettingsStore,
       themeManifest: theme.manifest,
-    }, historyBuffer)
-    const monitor = theme.kind === 'monitor' ? new MonitorDataService(hub, historyBuffer) : undefined
-    const api = createApiRouter(service, { adminToken: config.adminToken, logger, monitor, themeShort: theme.short, upstream: mmwx })
+    }, historyBuffer, () => adapterSettings.nameParts())
+    const monitor = theme.kind === 'monitor' ? new MonitorDataService(hub, historyBuffer, () => adapterSettings.nameParts()) : undefined
+    const api = createApiRouter(service, { adminToken: config.adminToken, logger, monitor, themeShort: theme.short, upstream: mmwx, adapterSettings })
     const server = createHttpServer(config, theme, api, hub, logger, undefined, monitor)
 
     // 历史采样缓冲定时落盘（unref：不阻止停机时的正常退出）。

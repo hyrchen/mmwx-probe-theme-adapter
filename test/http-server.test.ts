@@ -34,6 +34,22 @@ test('admin keeps the original no-configuration notice for unrelated themes', ()
   assert.match(html, /"frontendThemeManagement":false/)
 })
 
+test('admin always renders the node name passthrough card with presets, drag list and preview', () => {
+  const html = adminThemeSettingsHtml(theme('https://github.com/example/komari-theme-managed'))
+
+  assert.match(html, /节点名称透传/)
+  assert.match(html, /data-add-part="name"/)
+  assert.match(html, /data-add-part="flag"/)
+  assert.match(html, /data-add-part="provider"/)
+  assert.match(html, /id="name-custom-text"/)
+  assert.match(html, /id="name-add-text"/)
+  assert.match(html, /id="name-parts"/)
+  assert.match(html, /draggable="true"/)
+  assert.match(html, /id="save-name"/)
+  assert.match(html, /id="name-preview-text"/)
+  assert.match(html, /\/api\/admin\/adapter\/settings/)
+})
+
 test('admin keeps configuration saving inside the theme card and exposes logout controls', () => {
   const html = adminThemeSettingsHtml(theme('https://github.com/example/komari-theme-managed'))
 

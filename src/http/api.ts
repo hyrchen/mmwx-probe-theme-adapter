@@ -8,6 +8,7 @@ import type { SeriesQuery } from '../mmwx/types.js'
 import type { KomariMeInfo } from '../komari/types.js'
 import { noopLogger, type Logger } from '../log.js'
 import type { MonitorDataService } from '../monitor/service.js'
+import { DEFAULT_ADAPTER_SETTINGS, type AdapterSettingsService } from '../settings/adapter-settings.js'
 
 export interface ApiRouter {
   handle(request: IncomingMessage, response: ServerResponse): Promise<boolean>
@@ -19,6 +20,7 @@ export interface ApiRouterOptions {
   monitor?: MonitorDataService
   themeShort?: string
   upstream?: Pick<MmwxClient, 'fetchForward' | 'fetchProviderLogo'>
+  adapterSettings?: AdapterSettingsService
 }
 
 type Query = Record<string, string>
@@ -184,6 +186,34 @@ export function createApiRouter(service: KomariDataService, options: ApiRouterOp
           return json(response, 200, envelope(result))
         }
 
+        if (url.pathname === '/api/admin/adapter/settings' && request.method === 'POST') {
+          if (!options.adminToken) {
+            logger.warn('节点名称设置写入被拒绝', { reason: 'ADMIN_TOKEN 未配置', remoteAddress: request.socket.remoteAddress })
+            return json(response, 403, envelope(null, '未配置 ADMIN_TOKEN，节点名称设置已禁用', 'error'))
+          }
+          if (!hasAdminSession(request, options.adminToken)) {
+            logger.warn('节点名称设置写入被拒绝', { reason: '未建立管理员会话', remoteAddress: request.socket.remoteAddress })
+            return json(response, 401, envelope(null, '请先完成管理员验证', 'error'))
+          }
+          if (!options.adapterSettings) return json(response, 503, envelope(null, '节点名称设置不可用', 'error'))
+          const body = await readJsonObject(request)
+          let result: unknown
+          try {
+            result = await options.adapterSettings.update(body)
+          } catch (error: unknown) {
+            logger.error('节点名称设置写入失败', {
+              reason: error instanceof Error ? error.message : 'unknown error',
+              remoteAddress: request.socket.remoteAddress,
+            })
+            throw error
+          }
+          logger.info('节点名称设置写入成功', {
+            auth: 'session',
+            remoteAddress: request.socket.remoteAddress,
+          })
+          return json(response, 200, envelope(result))
+        }
+
         const logo = url.pathname.match(/^\/api\/provider-logo\/(\d{1,10}\.[0-9a-f]{6,64}\.png)$/)
         if (logo && options.upstream && (request.method === 'GET' || request.method === 'HEAD')) {
           const image = await options.upstream.fetchProviderLogo(logo[1])
@@ -248,6 +278,9 @@ export function createApiRouter(service: KomariDataService, options: ApiRouterOp
         }
         if (url.pathname === '/api/admin/theme/settings') {
           return json(response, 200, envelope(await service.getThemeSettings()))
+        }
+        if (url.pathname === '/api/admin/adapter/settings') {
+          return json(response, 200, envelope(options.adapterSettings?.get() ?? DEFAULT_ADAPTER_SETTINGS))
         }
         if (url.pathname === '/api/public') {
           return json(response, 200, envelope(await service.getPublicSettings()))

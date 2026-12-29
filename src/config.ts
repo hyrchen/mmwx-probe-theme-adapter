@@ -11,6 +11,7 @@ export interface AppConfig {
 
 export const RUNTIME_DIR = '/data'
 export const THEME_SETTINGS_PATH = `${RUNTIME_DIR}/theme-settings.json`
+export const ADAPTER_SETTINGS_PATH = `${RUNTIME_DIR}/adapter-settings.json`
 export const HISTORY_BUFFER_PATH = `${RUNTIME_DIR}/history-buffer.json`
 export const HTTP_PORT = 8080
 

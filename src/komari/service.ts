@@ -2,6 +2,7 @@ import type { MmwxMetricPoint, MmwxProbeSeriesBucket, MmwxSystemMetricSeries, Mm
 import type { ProbeHistoryBuffer } from '../mmwx/history-buffer.js'
 import type { FileThemeSettingsStore } from '../theme/settings-store.js'
 import { validateMonitorSettings } from '../theme/settings-store.js'
+import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 import { ADAPTER_VERSION } from '../version.js'
 import {
   toKomariLoadRecords,
@@ -432,6 +433,7 @@ export class KomariDataService {
     private readonly client: DataClient,
     private readonly themeSource?: ThemeSource,
     private readonly history?: ProbeHistoryBuffer,
+    private readonly nameParts: () => readonly NamePart[] = () => DEFAULT_ADAPTER_SETTINGS.name_parts,
   ) {}
 
   public async getSnapshot(): Promise<KomariSnapshot> {
@@ -447,7 +449,7 @@ export class KomariDataService {
   }
 
   public async getNodesInformation(includeHidden = false): Promise<KomariPublicNode[]> {
-    const nodes = toKomariPublicNodes(await this.getProbePayload())
+    const nodes = toKomariPublicNodes(await this.getProbePayload(), this.nameParts())
     return includeHidden ? nodes : nodes.filter((node) => !node.hidden)
   }
 
@@ -785,7 +787,7 @@ export class KomariDataService {
 
     this.snapshotInflight = this.client.fetchProbe()
       .then((payload) => {
-        const value = { snapshot: toSnapshot(payload), payload }
+        const value = { snapshot: toSnapshot(payload, this.nameParts()), payload }
         return value
       })
       .catch((error: unknown) => {
@@ -843,15 +845,15 @@ export class KomariDataService {
   private async resolveEntityIdsOrAll(query: SeriesQuery, probe?: ProbePayload): Promise<string[]> {
     const entityIds = resolveEntityIds(query)
     if (entityIds.length > 0) return entityIds
-    if (probe) return toKomariPublicNodes(probe).filter((node) => !node.hidden).map((node) => node.uuid)
+    if (probe) return toKomariPublicNodes(probe, this.nameParts()).filter((node) => !node.hidden).map((node) => node.uuid)
     return (await this.getNodesInformation()).map((node) => node.uuid)
   }
 }
 
-function toSnapshot(payload: ProbePayload): KomariSnapshot {
+function toSnapshot(payload: ProbePayload, nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): KomariSnapshot {
   const now = new Date()
   return {
-    nodes: payload.servers.map(toKomariNode),
+    nodes: payload.servers.map((server, index) => toKomariNode(server, index, nameParts)),
     records: payload.servers.map((server, index) => toKomariRecord(server, index, now)),
   }
 }

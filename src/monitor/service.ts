@@ -3,6 +3,7 @@ import type { ProbeHistoryBuffer } from '../mmwx/history-buffer.js'
 import { serverIdentity } from '../mmwx/identity.js'
 import type { ProbeOrigin } from '../mmwx/stream-relay.js'
 import type { ProbePayload } from '../mmwx/types.js'
+import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 import { numericId, toMonitorSnapshot } from './mapper.js'
 
 export class MonitorDataService {
@@ -10,13 +11,17 @@ export class MonitorDataService {
   private topology = ''
   private topologyVersion = 0
 
-  public constructor(private readonly source: Pick<ProbeOrigin, 'fetchProbe' | 'fetchSeries'> & { readonly topologyRevision?: number }, private readonly history?: ProbeHistoryBuffer) {
-    this.historyService = new KomariDataService(source, undefined, history)
+  public constructor(
+    private readonly source: Pick<ProbeOrigin, 'fetchProbe' | 'fetchSeries'> & { readonly topologyRevision?: number },
+    private readonly history?: ProbeHistoryBuffer,
+    private readonly nameParts: () => readonly NamePart[] = () => DEFAULT_ADAPTER_SETTINGS.name_parts,
+  ) {
+    this.historyService = new KomariDataService(source, undefined, history, nameParts)
   }
 
   public snapshot(payload: ProbePayload): ReturnType<typeof toMonitorSnapshot> {
     this.syncTopology(payload)
-    return toMonitorSnapshot(payload)
+    return toMonitorSnapshot(payload, this.nameParts())
   }
 
   public async getSnapshot(): Promise<ReturnType<typeof toMonitorSnapshot>> {
@@ -27,7 +32,7 @@ export class MonitorDataService {
     const topology = JSON.stringify([this.source.topologyRevision, payload.servers.map((server, index) => [serverIdentity(server, index), server.hidden === true])])
     if (topology === this.topology) return
     // 上游序列按下标查询，重排后不能沿用上一份下标缓存。
-    this.historyService = new KomariDataService(this.source, undefined, this.history)
+    this.historyService = new KomariDataService(this.source, undefined, this.history, this.nameParts)
     this.topology = topology
     this.topologyVersion += 1
   }
