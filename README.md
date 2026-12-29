@@ -154,6 +154,7 @@ Komari 主题：
 - 流量：Komari 节点的 `totalUp/totalDown` 优先表示主控调整后的计费周期用量，缺失时回退开机累计值。`public:queryMetrics` 的 `traffic.up/traffic.down` 为桶内增量，`net.total.up/net.total.down` 为开机累计值。极简探针的 `month_rx/month_tx` 表示当前计费周期，可能不是自然月；`total_rx/total_tx` 是上游累计计数，可能在重启后重置。
 - 缺失指标：通常省略或显示 `unknown`。极简探针为满足主题数字校验，在上游缺失时对 CPU、内存、磁盘、速率、Swap、进程及今日流量等必需数值使用 `0`，这些占位值不代表测量结果；离线节点的 `metrics` 为 `null`。
 - 节点身份：极简探针 ID 依次基于主控 `id`、`host`、`name` 生成，均缺失时使用列表位置；无 ID 节点改名可能改变身份，重复身份会报错，隐藏节点不进入该协议的列表与历史接口。
+- 服务商信息：极简探针节点按主控原样透传 `provider_name` 与 `provider_url`（仅接受 `http`/`https` 地址）；`provider_logo` 仅接受带内容哈希的 PNG 文件名，并改写为适配器代理路径 `/api/provider-logo/{文件名}`，主题支持这些字段时可直接显示服务商图标，不支持时忽略且不影响现有页面。
 - 节点名称：`name` 由「节点名称透传」片段按顺序用空格连接生成，空值片段自动跳过；默认仅保留 `节点名称`，在国家可识别时去掉原名开头的国旗 emoji，避免与主题按 `country` 自绘的国旗重复。可选片段的取值为：`节点名称` 使用去掉开头国旗后的名称，`国家旗帜` 按 `region_country`/`country`/`region` 生成 emoji，`服务商名称` 使用 `provider_name`，`自定义文本` 原样使用。该规则同时作用于极简探针与 Komari 的节点名称输出；无可用片段时回退为节点名称。
 - 连接数：TCP/UDP 连接数字段直接映射主控统计，缺失时省略；数据口径是整机连接数。
 

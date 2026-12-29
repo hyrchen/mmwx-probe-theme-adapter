@@ -49,6 +49,31 @@ test('Monitor snapshot preserves billing semantics, omits private fields and kee
   assert.equal(adjusted.metrics?.month_tx, adjusted.month_tx)
 })
 
+test('Monitor snapshot passes provider fields through and rewrites logo paths to the adapter proxy', () => {
+  const { nodes } = toMonitorSnapshot({ servers: [
+    {
+      id: 'a', name: 'Seoul', provider_name: ' YourIT ', provider_url: 'https://example.com/provider?ref=1',
+      provider_logo: 'https://mmwx.example/api/public/provider-logo/12.abcdef123456.png?v=2',
+    },
+    {
+      id: 'b', name: 'Plain', provider_logo: '/api/public/provider-logo/not-a-logo.png',
+      provider_url: 'javascript:alert(1)',
+    },
+    { id: 'c', name: 'BadUrl', provider_url: 'ftp://example.com/logo', provider_logo: 'data:image/png;base64,abc' },
+  ] })
+  assert.equal(nodes[0].provider_name, 'YourIT')
+  assert.equal(nodes[0].provider_url, 'https://example.com/provider?ref=1')
+  assert.equal(nodes[0].provider_logo, '/api/provider-logo/12.abcdef123456.png')
+  assert.equal(nodes[1].provider_name, undefined)
+  assert.equal(nodes[1].provider_url, undefined)
+  assert.equal(nodes[1].provider_logo, undefined)
+  assert.equal(nodes[2].provider_url, undefined)
+  assert.equal(nodes[2].provider_logo, undefined)
+  assert.equal('provider_logo' in nodes[1], false)
+  assert.equal('provider_name' in nodes[2], false)
+  assert.equal(nodes[1].name, 'Plain')
+})
+
 test('Monitor metrics keep available resources when upstream omits swap and process counts', () => {
   const server: ProbePayload['servers'][number] = {
     id: 1, cpu_pct: 7, mem_used: 20, mem_total: 100, disk_used: 30, disk_total: 200,

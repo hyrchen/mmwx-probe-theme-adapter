@@ -32,6 +32,25 @@ function text(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.trim()
 }
 
+function safeHttpUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// 主题从 adapter 同源读取图标：只接受带内容哈希的 PNG 文件名，统一改写为代理路径。
+function providerLogoPath(server: ProbeServer): string | undefined {
+  const raw = text(server.provider_logo)
+  if (!raw) return undefined
+  const pathname = raw.split(/[?#]/, 1)[0]
+  const filename = pathname.slice(pathname.lastIndexOf('/') + 1)
+  return /^\d{1,10}\.[0-9a-f]{6,64}\.png$/.test(filename) ? `/api/provider-logo/${filename}` : undefined
+}
+
 function seconds(value: unknown): number | undefined {
   if (value === null || value === undefined || value === '') return undefined
   const numeric = number(value)
@@ -115,11 +134,14 @@ export function toMonitorNode(
     ?? (server.online === false ? 0 : snapshotTime)
   const country = resolveCountry(server)
   const fallbackName = `Node ${index + 1}`
+  const providerName = text(server.provider_name)
+  const providerUrl = safeHttpUrl(text(server.provider_url))
+  const providerLogo = providerLogoPath(server)
   const name = formatNodeName(nameParts, {
     name: text(server.name) ?? fallbackName,
     fallback: fallbackName,
     country,
-    providerName: text(server.provider_name),
+    providerName,
   })
   // Glyphscape 直接调用 cpu.toFixed、load.map，并对全站网速求和，不能给这些字段传 undefined。
   const metrics: MonitorNode['metrics'] = server.online === false ? null : {
@@ -154,6 +176,9 @@ export function toMonitorNode(
     country: country ?? '',
     group: text(server.group),
     public_remark: text(server.public_remark),
+    ...(providerName ? { provider_name: providerName } : {}),
+    ...(providerUrl ? { provider_url: providerUrl } : {}),
+    ...(providerLogo ? { provider_logo: providerLogo } : {}),
     sort: number(server.weight) ?? index,
     os: text(server.os) ?? '',
     kernel: text(server.kernel_version, server.kernel) ?? '',
