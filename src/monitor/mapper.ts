@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ProbePayload, ProbeServer } from '../mmwx/types.js'
 import { serverIdentity } from '../mmwx/identity.js'
 import { toKomariNode } from '../komari/mapper.js'
-import { formatNodeName, resolveCountry } from '../name-format.js'
+import { formatNodeName, resolveCountry, serverNameContext } from '../name-format.js'
 import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 
 export interface MonitorNode {
@@ -137,12 +137,7 @@ export function toMonitorNode(
   const providerName = text(server.provider_name)
   const providerUrl = safeHttpUrl(text(server.provider_url))
   const providerLogo = providerLogoPath(server)
-  const name = formatNodeName(nameParts, {
-    name: text(server.name) ?? fallbackName,
-    fallback: fallbackName,
-    country,
-    providerName,
-  })
+  const name = formatNodeName(nameParts, serverNameContext(server, text(server.name) ?? fallbackName, fallbackName))
   // Glyphscape 直接调用 cpu.toFixed、load.map，并对全站网速求和，不能给这些字段传 undefined。
   const metrics: MonitorNode['metrics'] = server.online === false ? null : {
     cpu: base.cpu ?? 0,

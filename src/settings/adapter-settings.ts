@@ -1,11 +1,26 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+export type BuiltinNamePartType =
+  | 'name'
+  | 'flag'
+  | 'provider'
+  | 'region'
+  | 'city'
+  | 'group'
+  | 'os'
+  | 'virt'
+  | 'arch'
+  | 'tags'
+  | 'remark'
+
 export type NamePart =
-  | { type: 'name' }
-  | { type: 'flag' }
-  | { type: 'provider' }
+  | { type: BuiltinNamePartType }
   | { type: 'text'; text: string }
+
+const BUILTIN_NAME_PART_TYPES = new Set<string>([
+  'name', 'flag', 'provider', 'region', 'city', 'group', 'os', 'virt', 'arch', 'tags', 'remark',
+])
 
 export interface AdapterSettings {
   name_parts: NamePart[]
@@ -31,7 +46,7 @@ export function normalizeAdapterSettings(input: unknown): AdapterSettings {
   if (rawParts.length > MAX_NAME_PARTS) throw invalid(`名称片段不能超过 ${MAX_NAME_PARTS} 个`)
   const parts = rawParts.map((item, index): NamePart => {
     if (!isRecord(item) || typeof item.type !== 'string') throw invalid(`第 ${index + 1} 个片段格式无效`)
-    if (item.type === 'name' || item.type === 'flag' || item.type === 'provider') return { type: item.type }
+    if (BUILTIN_NAME_PART_TYPES.has(item.type)) return { type: item.type as BuiltinNamePartType }
     if (item.type === 'text') {
       if (typeof item.text !== 'string') throw invalid(`第 ${index + 1} 个文本片段缺少文本`)
       const text = item.text.trim()

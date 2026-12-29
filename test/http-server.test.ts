@@ -41,6 +41,10 @@ test('admin always renders the node name passthrough card with presets, drag lis
   assert.match(html, /data-add-part="name"/)
   assert.match(html, /data-add-part="flag"/)
   assert.match(html, /data-add-part="provider"/)
+  for (const part of ['region', 'city', 'group', 'os', 'virt', 'arch', 'tags', 'remark']) {
+    assert.match(html, new RegExp(`data-add-part="${part}"`))
+    assert.match(html, new RegExp(`"${part}"`))
+  }
   assert.match(html, /id="name-custom-text"/)
   assert.match(html, /id="name-add-text"/)
   assert.match(html, /id="name-parts"/)

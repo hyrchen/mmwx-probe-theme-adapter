@@ -35,6 +35,27 @@ test('节点名称片段：清理开头国旗并组合名称、旗帜、服务�
     ], { name: '🇰🇷 YourIT-ICN', country: 'KR', providerName: 'YourIT' }),
     '[ YourIT ] YourIT-ICN 🇰🇷',
   )
+  assert.equal(
+    formatNodeName([
+      { type: 'flag' }, { type: 'region' }, { type: 'city' }, { type: 'name' },
+      { type: 'text', text: '/' }, { type: 'provider' },
+      { type: 'text', text: '/' }, { type: 'group' },
+    ], {
+      name: '🇰🇷 YourIT-ICN', country: 'KR', regionName: '韩国', regionCity: '首尔',
+      providerName: 'YourIT', group: 'IPLC',
+    }),
+    '🇰🇷 韩国 首尔 YourIT-ICN / YourIT / IPLC',
+  )
+  assert.equal(
+    formatNodeName([
+      { type: 'os' }, { type: 'virt' }, { type: 'arch' }, { type: 'tags' }, { type: 'remark' },
+    ], { name: 'Node', os: 'Debian 12', virt: 'KVM', arch: 'amd64', tags: 'CN2 GIA', remark: '首尔 IPLC 节点' }),
+    'Debian 12 KVM amd64 CN2 GIA 首尔 IPLC 节点',
+  )
+  assert.equal(
+    formatNodeName([{ type: 'region' }, { type: 'city' }, { type: 'tags' }, { type: 'remark' }, { type: 'name' }], { name: 'SunnyNAS' }),
+    'SunnyNAS',
+  )
   assert.equal(formatNodeName([{ type: 'provider' }, { type: 'name' }], { name: 'SunnyNAS', providerName: '  ' }), 'SunnyNAS')
   assert.equal(formatNodeName([{ type: 'flag' }, { type: 'name' }], { name: 'SunnyNAS' }), 'SunnyNAS')
   assert.equal(formatNodeName([{ type: 'name' }], { name: '🇰🇷', fallback: 'Node 1', country: 'KR' }), 'Node 1')
@@ -59,6 +80,27 @@ test('监控与 Komari 映射都按配置输出名称，默认去掉重复国旗
   assert.equal(toKomariNode(payload.servers[0], 0).name, 'YourIT-ICN')
   assert.equal(toKomariNode(payload.servers[0], 0, custom).name, '🇰🇷 · YourIT-ICN YourIT')
   assert.equal(toKomariPublicNodes(payload, custom)[0].name, '🇰🇷 · YourIT-ICN YourIT')
+
+  const richPayload: ProbePayload = {
+    servers: [{
+      name: '🇰🇷 YourIT-ICN', region_country: 'KR', provider_name: 'YourIT',
+      region_name: '韩国', region_city: '首尔', group: 'IPLC', os: 'Debian 12',
+      virtualization: 'KVM', arch: 'amd64', tags: 'CN2 GIA', public_remark: '首尔 IPLC 节点',
+    }],
+  }
+  const all: Parameters<typeof toMonitorSnapshot>[1] = [
+    { type: 'flag' }, { type: 'region' }, { type: 'city' }, { type: 'name' },
+    { type: 'provider' }, { type: 'group' }, { type: 'os' }, { type: 'virt' },
+    { type: 'arch' }, { type: 'tags' }, { type: 'remark' },
+  ]
+  const expected = '🇰🇷 韩国 首尔 YourIT-ICN YourIT IPLC Debian 12 KVM amd64 CN2 GIA 首尔 IPLC 节点'
+  assert.equal(toMonitorSnapshot(richPayload, all).nodes[0].name, expected)
+  assert.equal(toKomariNode(richPayload.servers[0], 0, all).name, expected)
+  assert.equal(toKomariPublicNodes(richPayload, all)[0].name, expected)
+  // in_docker 在虚拟化缺失时作为 virt 兜底，与 Monitor 的 virt 字段保持一致。
+  const docker = { name: 'Docker Node', in_docker: true }
+  assert.equal(toMonitorSnapshot({ servers: [docker] }, [{ type: 'virt' }, { type: 'name' }]).nodes[0].name, 'Docker Docker Node')
+  assert.equal(toKomariNode(docker, 0, [{ type: 'virt' }, { type: 'name' }]).name, 'Docker Docker Node')
 })
 
 test('适配器设置校验、落盘与默认值', async () => {
@@ -91,6 +133,15 @@ test('适配器设置校验、落盘与默认值', async () => {
     assert.deepEqual(JSON.parse(await readFile(filePath, 'utf8')), expected)
 
     assert.deepEqual(await new FileAdapterSettingsStore(filePath).read(), expected)
+
+    const extended = {
+      name_parts: [
+        { type: 'region' }, { type: 'city' }, { type: 'group' }, { type: 'os' },
+        { type: 'virt' }, { type: 'arch' }, { type: 'tags' }, { type: 'remark' },
+      ],
+    }
+    assert.deepEqual(await service.update(extended), extended)
+    assert.deepEqual(await store.read(), extended)
 
     await assert.rejects(
       new FileAdapterSettingsStore(filePath).write({ name_parts: [] } as never),

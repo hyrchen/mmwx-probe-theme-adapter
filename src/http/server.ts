@@ -319,9 +319,11 @@ const label=(v)=>typeof v==="string"?v:v&&typeof v==="object"?(v["zh-CN"]||v.zh|
 const parseOptions=(v)=>Array.isArray(v)?v:String(v||"").split(",").map((x)=>x.trim()).filter(Boolean);
 let verified=false;
 let nameParts=[{type:"name"}];
-let nameSample={name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT"};
+let nameSample={name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT",region:"韩国",city:"首尔",group:"IPLC",os:"Debian 12",virt:"KVM",arch:"amd64",tags:"CN2 GIA",remark:"首尔 IPLC 节点"};
 let dragIndex=null;
 const NAME_PART_LIMIT=20;
+const NAME_PART_TYPES=["name","flag","provider","region","city","group","os","virt","arch","tags","remark"];
+const NAME_PART_LABELS={name:"节点名称",flag:"国家旗帜",provider:"服务商名称",region:"地区名称",city:"城市",group:"分组",os:"系统",virt:"虚拟化",arch:"架构",tags:"标签",remark:"公开备注"};
 async function json(url,init){
  const r=await fetch(url,init);
  const text=await r.text();
@@ -357,19 +359,19 @@ function collect(){
  }
  return out;
 }
-function nameCardHtml(){return '<div class="card name-card"><div class="card-head"><span class="dot"></span>节点名称透传</div><div class="fields"><div class="field"><label>组成片段</label><p class="hint" style="margin:-2px 0 10px">选择片段并拖动排序，最终按顺序用空格连接后写入节点 name；点 × 移除。</p><div class="preset-row"><button type="button" class="chip-add" data-add-part="name">+ 节点名称</button><button type="button" class="chip-add" data-add-part="flag">+ 国家旗帜</button><button type="button" class="chip-add" data-add-part="provider">+ 服务商名称</button></div><div class="add-row"><input id="name-custom-text" type="text" maxlength="64" placeholder="输入自定义文本，例如 · 或前缀"><button type="button" class="btn" id="name-add-text">添加文本</button></div></div><div class="field"><label>片段顺序</label><div class="parts" id="name-parts"></div></div><div class="field"><label>实时示例</label><div class="preview"><div class="preview-card"><span class="preview-flag" id="name-preview-flag">KR</span><span class="preview-name" id="name-preview-text"></span></div><div class="preview-raw">实际传入 name：<code id="name-preview-raw"></code></div></div><p class="hint">示例优先读取主控第一台节点；主题会按节点 country 自绘国旗，若名称里再加「国家旗帜」可能出现重复图标。</p></div></div><div class="actions"><button class="btn" id="save-name" disabled>保存节点名称设置</button><p class="msg" id="name-msg"></p></div></div>'}
+function nameCardHtml(){return '<div class="card name-card"><div class="card-head"><span class="dot"></span>节点名称透传</div><div class="fields"><div class="field"><label>组成片段</label><p class="hint" style="margin:-2px 0 10px">选择片段并拖动排序，最终按顺序用空格连接后写入节点 name；点 × 移除。</p><div class="preset-row"><button type="button" class="chip-add" data-add-part="name">+ 节点名称</button><button type="button" class="chip-add" data-add-part="flag">+ 国家旗帜</button><button type="button" class="chip-add" data-add-part="provider">+ 服务商名称</button><button type="button" class="chip-add" data-add-part="region">+ 地区名称</button><button type="button" class="chip-add" data-add-part="city">+ 城市</button><button type="button" class="chip-add" data-add-part="group">+ 分组</button><button type="button" class="chip-add" data-add-part="os">+ 系统</button><button type="button" class="chip-add" data-add-part="virt">+ 虚拟化</button><button type="button" class="chip-add" data-add-part="arch">+ 架构</button><button type="button" class="chip-add" data-add-part="tags">+ 标签</button><button type="button" class="chip-add" data-add-part="remark">+ 公开备注</button></div><div class="add-row"><input id="name-custom-text" type="text" maxlength="64" placeholder="输入自定义文本，例如 · 或前缀"><button type="button" class="btn" id="name-add-text">添加文本</button></div></div><div class="field"><label>片段顺序</label><div class="parts" id="name-parts"></div></div><div class="field"><label>实时示例</label><div class="preview"><div class="preview-card"><span class="preview-flag" id="name-preview-flag">KR</span><span class="preview-name" id="name-preview-text"></span></div><div class="preview-raw">实际传入 name：<code id="name-preview-raw"></code></div></div><p class="hint">示例优先读取主控第一台节点；主题会按节点 country 自绘国旗，若名称里再加「国家旗帜」可能出现重复图标。</p></div></div><div class="actions"><button class="btn" id="save-name" disabled>保存节点名称设置</button><p class="msg" id="name-msg"></p></div></div>'}
 function normalizeNameParts(raw){
  const out=[];
  if(Array.isArray(raw)){
   for(const part of raw){
    if(!part||typeof part!=="object"||out.length>=NAME_PART_LIMIT)continue;
-   if(part.type==="name"||part.type==="flag"||part.type==="provider")out.push({type:part.type});
+   if(NAME_PART_TYPES.indexOf(part.type)>=0)out.push({type:part.type});
    else if(part.type==="text"&&typeof part.text==="string"&&part.text.trim())out.push({type:"text",text:part.text.trim().slice(0,64)});
   }
  }
  return out.length?out:[{type:"name"}];
 }
-function namePartLabel(part){return part.type==="name"?"节点名称":part.type==="flag"?"国家旗帜":part.type==="provider"?"服务商名称":'文本："'+part.text+'"'}
+function namePartLabel(part){return part.type==="text"?'文本："'+part.text+'"':(NAME_PART_LABELS[part.type]||part.type)}
 function isRegionalIndicator(ch){const cp=ch.codePointAt(0);return cp>=0x1F1E6&&cp<=0x1F1FF}
 function cleanServerName(raw,country){
  const name=String(raw||"").trim();
@@ -392,8 +394,8 @@ function composeName(parts,sample){
   let value="";
   if(part.type==="name")value=clean;
   else if(part.type==="flag")value=flagEmojiFor(country);
-  else if(part.type==="provider")value=String(sample.provider||"").trim();
   else if(part.type==="text")value=String(part.text||"");
+  else value=String(sample[part.type]||"").trim();
   if(value)values.push(value);
  }
  return values.join(" ").trim()||clean;
@@ -406,11 +408,22 @@ async function loadNameSample(){
   if(server){
    const country=[server.region_country,server.country,server.region].map((value)=>typeof value==="string"?value.trim().toUpperCase():"").find((value)=>/^[A-Z]{2}$/.test(value))||"";
    const name=(typeof server.name==="string"&&server.name.trim())||(typeof server.host==="string"&&server.host.trim())||"Node 1";
-   const provider=typeof server.provider_name==="string"?server.provider_name.trim():"";
-   return {name:name,country:country,provider:provider};
+   const textOf=(value)=>typeof value==="string"?value.trim():"";
+   return {
+    name:name,country:country,
+    provider:textOf(server.provider_name),
+    region:textOf(server.region_name),
+    city:textOf(server.region_city),
+    group:textOf(server.group),
+    os:textOf(server.os),
+    virt:textOf(server.virtualization)||(server.in_docker?"Docker":""),
+    arch:textOf(server.arch),
+    tags:textOf(server.tags),
+    remark:textOf(server.public_remark)
+   };
   }
  }catch(e){}
- return {name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT"};
+ return {name:"🇰🇷 YourIT-ICN",country:"KR",provider:"YourIT",region:"韩国",city:"首尔",group:"IPLC",os:"Debian 12",virt:"KVM",arch:"amd64",tags:"CN2 GIA",remark:"首尔 IPLC 节点"};
 }
 function renderNamePreview(){
  const text=composeName(nameParts,nameSample);
@@ -455,7 +468,7 @@ function attachNameEditor(){
  if(!document.getElementById("name-parts"))return;
  const msg=document.getElementById("name-msg");
  for(const button of app.querySelectorAll("[data-add-part]")){
-  button.onclick=()=>{const type=button.getAttribute("data-add-part");if(type==="name"||type==="flag"||type==="provider")addNamePart({type:type},msg)};
+  button.onclick=()=>{const type=button.getAttribute("data-add-part");if(NAME_PART_TYPES.indexOf(type)>=0)addNamePart({type:type},msg)};
  }
  const input=document.getElementById("name-custom-text");
  const addText=()=>{

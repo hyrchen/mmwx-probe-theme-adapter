@@ -1,5 +1,5 @@
 import type { MmwxMetricPoint, MmwxProbeSeries, MmwxSystemMetricSeries, MmwxSystemSeries, MmwxSystemSeriesPoint, ProbeBucket, ProbePingSeries, ProbePayload, ProbeSeriesPayload, ProbeServer } from '../mmwx/types.js'
-import { formatNodeName, resolveCountry } from '../name-format.js'
+import { formatNodeName, serverNameContext } from '../name-format.js'
 import { DEFAULT_ADAPTER_SETTINGS, type NamePart } from '../settings/adapter-settings.js'
 import type {
   KomariLoad,
@@ -119,12 +119,7 @@ function trafficPeriod(server: ProbeServer): string | undefined {
 
 function nodeName(server: ProbeServer, index: number, parts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): string {
   const fallback = server.host?.trim() || `MMWX Node ${index + 1}`
-  return formatNodeName(parts, {
-    name: server.name?.trim() || fallback,
-    fallback,
-    country: resolveCountry(server),
-    providerName: typeof server.provider_name === 'string' ? server.provider_name : undefined,
-  })
+  return formatNodeName(parts, serverNameContext(server, server.name?.trim() || fallback, fallback))
 }
 
 export function toKomariNode(server: ProbeServer, index: number, nameParts: readonly NamePart[] = DEFAULT_ADAPTER_SETTINGS.name_parts): KomariNode {
